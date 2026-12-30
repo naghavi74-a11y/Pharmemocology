@@ -20,7 +20,7 @@ const slug = (d) => d.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g
 const bySlug = (s) => db.drugs.find((d) => slug(d.en) === s);
 const page = (p) => `ص ${n(p)} کتاب`;
 let prof = null, run = null;
-const profile = () => (prof ||= Object.assign(L.build(S.events), { seenPast: S.events.filter((e) => e.x).map((e) => e.x) }));
+const profile = () => (prof ||= Object.assign(L.build(S.events), { seenPast: S.events.filter((e) => e.x).map((e) => e.x), madeSeen: new Map(S.events.filter((e) => e.b).map((e) => [e.b, e.t])) }));
 const hidden = () => new Set(Object.keys(S.hidden));
 const toast = (t) => { $("#toast").innerHTML = `<p>${esc(t)}</p>`; clearTimeout(toast.t); toast.t = setTimeout(() => ($("#toast").innerHTML = ""), 2600); };
 
@@ -130,7 +130,7 @@ function next() {
   if (x.done !== undefined && run.day) { run.at++; return next(); }
   if (x.t === "card") return showCard(x);
   const q = x.q0 || (x.q0 = x.ai ? mixed(x.ai) : P.ask(x, profile(), S.settings.names === "exam" ? undefined : S.settings.names));
-  if (!q || (q.f && S.hidden[q.f])) { x.done = 1; r.at++; return next(); }
+  if (!q || (q.f && S.hidden[q.f]) || (q.m && S.hidden[q.m])) { x.done = 1; r.at++; return next(); }
   showQuestion(x, q);
 }
 const topBar = () => `<div class="top"><button class="link" id="quit">خروج</button><div class="pack mini" aria-hidden="true">${run.list.slice(Math.max(0, run.at - 14), run.at + 16).map((x) => pill(x.done === undefined || run.mode === "exam" ? (x.pick !== undefined ? 2 : 0) : x.done ? 3 : 1, x === run.list[run.at] ? "now" : "")).join("")}</div><span class="quiet">${n(run.at + 1)} از ${n(run.list.length)}</span></div>`;
@@ -162,7 +162,7 @@ function showQuestion(x, q) {
 /** Every answer counts, wherever it was given. */
 function record(q, i, ms, more = {}) {
   const ok = q.k.includes(i) ? 1 : 0;
-  return St.answer({ f: q.f, x: q.x, kd: q.kd, g: q.g, r: q.d, a: i >= 0 ? q.o[i].d : undefined, o: q.o.map((o) => o.d).filter(Boolean), ok, z: i < 0 ? 1 : undefined, m: run?.mode, fm: q.form, ms: Math.min(ms, 180000), ...more });
+  return St.answer({ f: q.f, x: q.x, b: q.m, kd: q.kd, g: q.g, r: q.d, a: i >= 0 ? q.o[i].d : undefined, o: q.o.map((o) => o.d).filter(Boolean), ok, z: i < 0 ? 1 : undefined, m: run?.mode, fm: q.form, ms: Math.min(ms, 180000), ...more });
 }
 /** What the book says about the option that was chosen: the difference to the right one. */
 function otherSide(q, i) {
@@ -171,7 +171,7 @@ function otherSide(q, i) {
   const d = q.o[i].d, list = db.cards[d] || [], f = list.find((y) => y.k === q.kd && y.id !== q.f) || list.find((y) => y.id !== q.f);
   return f && db.drug[d] ? `<div class="other"><b>${esc(fa(d))}:</b> ${esc(f.p)}. <span class="quiet">${KIND[f.k]}، ${page(f.pg)}</span></div>` : "";
 }
-const originOf = (q) => (q.x ? `آزمون دستیاری ${n(q.y)}، سؤال ${n(q.n)}` : `سؤال مشابه، نمره‌ی سبک ${n(q.score)} از ${n(10)}`);
+const originOf = (q) => (q.m ? "سؤال استاندارد به سبک آزمون" : q.x ? `آزمون دستیاری ${n(q.y)}، سؤال ${n(q.n)}` : `سؤال مشابه، نمره‌ی سبک ${n(q.score)} از ${n(10)}`);
 function feedback(x, q, i, e) {
   const right = q.k.map((k) => `${LET[k]}) ${q.o[k].t}`).join(" و ");
   const last = run.at === run.list.length - 1;
@@ -197,7 +197,7 @@ function flaw(q, b) {
   box.style.flexBasis = "100%";
   box.innerHTML = `<h3>چه اشکالی دارد؟</h3><div class="chips" style="margin-top:8px">${["جواب غلط است", "دو گزینه درست است", "با کتاب جور نیست", "نامفهوم است"].map((t) => `<button>${t}</button>`).join("")}</div>`;
   b.replaceWith(box);
-  box.querySelectorAll("button").forEach((c) => (c.onclick = () => { St.report({ key: q.f || q.x, f: q.x ? undefined : q.f, x: q.x, why: c.textContent, q: q.q, o: q.o.map((o) => o.t), k: q.k, pg: q.pg }); box.innerHTML = `<p>گزارش ثبت شد${q.x ? "" : " و این نکته دیگر پرسیده نمی‌شود"}.</p>`; }));
+  box.querySelectorAll("button").forEach((c) => (c.onclick = () => { St.report({ key: q.m || q.f || q.x, f: q.x ? undefined : q.f, x: q.x, why: c.textContent, q: q.q, o: q.o.map((o) => o.t), k: q.k, pg: q.pg }); box.innerHTML = `<p>گزارش ثبت شد${q.x ? "" : " و دیگر پرسیده نمی‌شود"}.</p>`; }));
 }
 function finish() {
   const g = run.got, ok = g.filter((x) => x.e.ok).length, bad = g.filter((x) => !x.e.ok), mode = run.mode, r = run;
@@ -216,7 +216,7 @@ function finish() {
 
 // ------------------------------------------------------------------ practice pages
 function practice() {
-  main.innerHTML = `<h1>سؤال‌ها</h1><div class="grid">${[["past", "کنکورهای قبل", `${n(db.exam.length)} سؤال واقعی، ${n(Math.min(...db.exam.map((e) => e.y)))} تا ${n(W.last)}`], ["similar", "سؤال‌های مشابه", "به سبک آزمون، از نکته‌های کتاب"], ["exam", "آزمون", `${n(6)} یا ${n(30)} سؤال با سهم واقعی مبحث‌ها`]].map(([h, t, s]) => `<a class="card" href="#${h}" style="text-decoration:none;color:inherit"><h2>${t}</h2><p class="quiet">${s}</p></a>`).join("")}</div>`;
+  main.innerHTML = `<h1>سؤال‌ها</h1><div class="grid">${[["past", "کنکورهای قبل", `${n(db.exam.length)} سؤال واقعی، ${n(Math.min(...db.exam.map((e) => e.y)))} تا ${n(W.last)}`], ["similar", "سؤال‌های مشابه", `${n(db.made.length)} سؤال استاندارد و سؤال‌های ساخته‌شده از نکته‌های کتاب`], ["exam", "آزمون", `${n(6)} یا ${n(30)} سؤال با سهم واقعی مبحث‌ها`]].map(([h, t, s]) => `<a class="card" href="#${h}" style="text-decoration:none;color:inherit"><h2>${t}</h2><p class="quiet">${s}</p></a>`).join("")}</div>`;
 }
 const asPast = (qs) => qs.map((q) => ({ t: "x", x: q.id }));
 function past() {
@@ -237,27 +237,41 @@ function similar() {
   const list = fit(), ai = S.bank.filter((q) => list.some((f) => f.id === q.f));
   const sel = (id, label, opts) => `<label class="f">${label}<select id="${id}"><option value="">همه</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(pickS[id]) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
   main.innerHTML = `<div><h1>سؤال‌های مشابه</h1><p class="quiet">نکته از کتاب می‌آید و قالب از آزمون: گزینه‌های غلط هم‌خانواده‌اند و هر سؤال فقط یک نکته را می‌سنجد.</p></div>
-  <section class="card"><div class="grid">${sel("ch", "فصل", chs.map((c) => [c.n, `${n(c.n)}. ${c.fa}`]))}${sel("g", "دسته‌ی دارویی", gs.map(([g, i]) => [i, g.fa]))}${sel("k", "نوع سؤال", KINDS.map((k) => [k, KIND[k]]))}${sel("form", "قالب", [["drug", "از ویژگی به دارو"], ["patient", "بیمارمحور"], ["back", "از دارو به ویژگی"], ["neg", "منفی (بجز)"]])}</div>
+  ${madeCard()}
+  <section class="card"><h2>با انتخاب خودت</h2><div class="grid" style="margin-top:12px">${sel("ch", "فصل", chs.map((c) => [c.n, `${n(c.n)}. ${c.fa}`]))}${sel("g", "دسته‌ی دارویی", gs.map(([g, i]) => [i, g.fa]))}${sel("k", "نوع سؤال", KINDS.map((k) => [k, KIND[k]]))}${sel("form", "قالب", [["drug", "از ویژگی به دارو"], ["patient", "بیمارمحور"], ["back", "از دارو به ویژگی"], ["neg", "منفی (بجز)"]])}</div>
   <div class="row between" style="margin-top:18px"><p>${n(list.length)} نکته با این انتخاب${ai.length ? ` و ${n(ai.length)} سؤال نوشته‌ی AI` : ""}</p><button class="btn" id="go" ${list.length ? "" : "disabled"}>${n(Math.min(10, list.length))} سؤال</button></div></section>
   <section><h2>سهم هر نوع سؤال</h2><p class="quiet">سؤال‌ها با همین سهم ساخته می‌شوند. سهم‌ها از روی ${n(W.n)} سؤال واقعی حساب شده‌اند و پنج سال اخیر دو برابر حساب می‌شوند.</p><div style="margin-top:10px">${KINDS.map((k) => bar(KIND[k], W.kinds[k], pc(100 * W.kinds[k]), 0.35)).join("")}</div></section>`;
+  bindMade();
   for (const id of ["ch", "g", "k", "form"]) $("#" + id).onchange = (e) => { pickS[id] = e.target.value; if (id === "ch") pickS.g = ""; similar(); $("#" + id).focus(); };
   $("#go").onclick = () => {
-    const p = profile(), qs = E.choose(10, { from: fit(), boost: L.needOf(p), most: 3 }).map((f) => ({ t: "q", f: f.id, form: pickS.form || undefined }));
+    const p = profile(), qs = E.choose(10, { from: fit(), boost: L.needOf(p), most: 3 }).map((f) => { const m = (db.madeOf[f.id] || []).find((x) => !p.madeSeen.has(x.id) && !S.hidden[x.id] && (!pickS.form || x.form === pickS.form)); return m ? { t: "m", m: m.id, f: f.id } : { t: "q", f: f.id, form: pickS.form || undefined }; });
     // Questions written by the AI for the same points take part too.
     for (const q of E.shuffle(ai).slice(0, 3)) if (qs.length) qs[qs.findIndex((x) => x.f === q.f) >= 0 ? qs.findIndex((x) => x.f === q.f) : qs.length - 1] = { t: "q", f: q.f, ai: q };
     start("similar", qs, "سؤال‌های مشابه");
   };
+}
+/** The hand-written questions: how many are done, ten more, and the ones that went wrong. */
+function madeCard() {
+  if (!db.made.length) return "";
+  const last = new Map(S.events.filter((e) => e.b).map((e) => [e.b, e.ok])), wrong = [...last.values()].filter((x) => !x).length;
+  return `<section class="card row between"><div style="flex:1 1 300px"><h2>${n(db.made.length)} سؤال استاندارد</h2><p class="quiet">یک‌به‌یک از روی کتاب نوشته شده‌اند، با همان سهم مبحث، نوع سؤال و قالب ${n(W.n)} سؤال واقعی. ${last.size ? `${n(last.size)} تا را زده‌ای، ${n(last.size - wrong)} درست.` : ""}</p></div><div class="row"><button class="btn" id="made10">${last.size < db.made.length ? `${n(10)} سؤال تازه` : `${n(10)} سؤال`}</button>${wrong ? `<button class="btn line" id="madewr">${n(wrong)} سؤالی که غلط زدی</button>` : ""}</div></section>`;
+}
+function bindMade() {
+  if (!$("#made10")) return;
+  const last = new Map(S.events.filter((e) => e.b).map((e) => [e.b, e.ok])), open = db.made.filter((m) => !S.hidden[m.id] && !S.hidden[m.f]), asNote = (l) => l.map((m) => ({ t: "m", m: m.id, f: m.f }));
+  $("#made10").onclick = () => { const p = profile(), done = p.madeSeen, qs = E.madeExam(10, { skip: hidden(), done }) || []; start("made", qs.map((q) => ({ t: "m", m: q.m, f: q.f })), "سؤال‌های استاندارد"); };
+  if ($("#madewr")) $("#madewr").onclick = () => start("made", asNote(E.shuffle(open.filter((m) => last.get(m.id) === 0)).slice(0, 15)), "سؤال‌های استاندارد");
 }
 const bar = (t, v, s, max = 1) => `<div class="bar"><span>${esc(t)}</span><i><u style="width:${Math.min(100, (100 * v) / max)}%"></u></i><span class="quiet">${s}</span></div>`;
 
 // ------------------------------------------------------------------ exam
 function exam() {
   const last = S.exams.slice(-8).reverse();
-  main.innerHTML = `<div><h1>آزمون</h1><p class="quiet">سهم مبحث‌ها، نوع سؤال‌ها و سؤال‌های بیمارمحور مثل آزمون واقعی است. جواب‌ها در پایان نشان داده می‌شوند.</p></div>
+  main.innerHTML = `<div><h1>آزمون</h1><p class="quiet">سؤال‌ها از ${n(db.made.length)} سؤال استاندارد می‌آیند، اول آن‌هایی که ندیده‌ای. سهم مبحث‌ها، نوع سؤال‌ها و سؤال‌های بیمارمحور مثل آزمون واقعی است. جواب‌ها در پایان نشان داده می‌شوند.</p></div>
   <section class="grid"><button class="card" data-n="6" style="text-align:start"><h2>${n(6)} سؤال</h2><p class="quiet">به اندازه‌ی بخش فارماکولوژی یک آزمون</p></button><button class="card" data-n="30" style="text-align:start"><h2>${n(30)} سؤال</h2><p class="quiet">به اندازه‌ی پنج سال آزمون</p></button></section>
   ${last.length ? `<section><h2>آزمون‌های قبلی تو</h2><div class="list" style="margin-top:12px">${last.map((x) => `<div style="grid-template-columns:1fr auto auto"><span>${new Date(x.t).toLocaleDateString("fa-IR", { day: "numeric", month: "long" })}</span><b>${n(x.ok)} از ${n(x.n)}</b><span class="quiet">${n(Math.max(1, x.ms / 60000))} دقیقه</span></div>`).join("")}</div></section>` : ""}`;
   main.querySelectorAll("[data-n]").forEach((b) => (b.onclick = () => {
-    const qs = E.exam(+b.dataset.n, { skip: hidden(), names: S.settings.names === "exam" ? undefined : S.settings.names });
+    const o = { skip: hidden(), names: S.settings.names === "exam" ? undefined : S.settings.names }, qs = E.madeExam(+b.dataset.n, { ...o, done: profile().madeSeen }) || E.exam(+b.dataset.n, o);
     start("exam", qs.map((q) => ({ t: "q", f: q.f, q0: q })), "آزمون", { t0: Date.now() });
   }));
 }
@@ -420,7 +434,7 @@ async function panel() {
   <section><h2>کاربران</h2><div id="users" style="margin-top:10px"><p class="quiet">در حال خواندن…</p></div></section>
   <section class="card"><h2>کلید AI</h2><p class="quiet">کلید فقط روی سرور ذخیره می‌شود و دیگر نشان داده نمی‌شود. موتور ساخت سؤال و یادداشت روزانه‌ی کاربران با آن کار می‌کنند.</p><form id="aikey" class="grid" style="margin-top:12px"><label class="f">نشانی سرویس<input name="url" dir="ltr" autocomplete="off"></label><label class="f">مدل<input name="model" dir="ltr" autocomplete="off"></label><label class="f">کلید<input name="key" type="password" dir="ltr" autocomplete="off"></label><div style="align-self:end" class="row"><button class="btn">ذخیره و امتحان</button><span class="quiet" id="keysay" role="status"></span></div></form></section>` : ""}
   <section class="card" id="eng"><h2>موتور ساخت سؤال</h2><p class="quiet">نکته را با وزن آزمون از بانک کتاب برمی‌دارد، AI آن را به سبک سه سؤال واقعی می‌نویسد، بعد یک بار دیگر بدون دیدن کلید و فقط با نکته‌های کتاب حل می‌شود. نمره‌ی کمتر از ${n(E.PASS)} یا جواب دوم متفاوت، سؤال را رد می‌کند.</p><div class="row" style="margin-top:12px"><button class="btn" id="make" disabled>در حال پیدا کردن AI…</button><span id="log" class="quiet" role="status"></span></div><div id="made" class="quiz" style="max-width:none;margin-top:16px"></div></section>
-  <section><h2>بانک</h2><div class="grid" style="margin-top:10px">${stat(n(db.facts.length), "نکته از کتاب", `${n(all.length)} تای آن‌ها سؤال می‌شوند و بقیه فقط روی کارت می‌آیند.`)}${stat(n(all.reduce((a, f) => a + E.formsOf(f).length, 0)), "سؤال در چهار قالب", "هر بار با گزینه‌ها و ترتیب تازه.")}${stat(n(S.bank.length), "سؤال نوشته‌ی AI", "بعد از قبولی در کنترل، وارد «سؤال‌های مشابه» می‌شوند.")}</div></section>
+  <section><h2>بانک</h2><div class="grid" style="margin-top:10px">${stat(n(db.facts.length), "نکته از کتاب", `${n(all.length)} تای آن‌ها سؤال می‌شوند و بقیه فقط روی کارت می‌آیند.`)}${stat(n(all.reduce((a, f) => a + E.formsOf(f).length, 0)), "سؤال در چهار قالب", "هر بار با گزینه‌ها و ترتیب تازه.")}${stat(n(db.made.length), "سؤال استاندارد", "یک‌به‌یک نوشته و با کتاب کنترل شده؛ در آزمون، بسته‌ی روزانه و سؤال‌های مشابه.")}${stat(n(S.bank.length), "سؤال نوشته‌ی AI", "بعد از قبولی در کنترل، وارد «سؤال‌های مشابه» می‌شوند.")}</div></section>
   <section><h2>گزارش‌های اشکال</h2><div id="rep"><p class="quiet">در حال خواندن…</p></div></section>
   <section><h2>سؤال‌هایی که باید نگاهشان کرد</h2><div id="odd"></div></section>
   <section><h2>وزن‌هایی که برنامه با آن‌ها کار می‌کند</h2><p class="quiet">همه از روی ${n(W.n)} سؤال واقعی حساب می‌شوند؛ پنج سال اخیر دو برابر.</p><div class="grid" style="margin-top:10px"><div class="card"><h3>مبحث</h3>${db.topics.slice().sort((a, b) => W.topics[b.id] - W.topics[a.id]).map((t) => bar(t.fa, W.topics[t.id], pc(100 * W.topics[t.id]), 0.3)).join("")}</div><div class="card"><h3>نوع سؤال</h3>${KINDS.map((k) => bar(KIND[k], W.kinds[k], pc(100 * W.kinds[k]), 0.35)).join("")}</div><div class="card"><h3>قالب و جای نکته در کتاب</h3>${bar("از ویژگی به دارو", W.forms.drug, pc(100 * W.forms.drug))}${bar("بیمارمحور، پنج سال اخیر", W.forms.patient, pc(100 * W.forms.patient))}${bar("منفی (بجز)", W.forms.neg, pc(100 * W.forms.neg))}${bar("سؤال‌های خود کتاب", W.src.A, pc(100 * W.src.A))}${bar("جدول‌های کتاب", W.src.T, pc(100 * W.src.T))}${bar("فقط متن کتاب", W.src.X, pc(100 * W.src.X))}</div></div></section>
@@ -456,8 +470,8 @@ async function panel() {
   $("#rep").innerHTML = ev.reports.length ? `<div class="list" style="margin-top:10px">${ev.reports.slice(0, 40).map((r) => `<div style="grid-template-columns:1fr"><b>${esc(r.why)}</b><span>${esc(r.q)}</span><span class="quiet">جواب برنامه: ${esc(r.o?.[r.k?.[0]])} · ${page(r.pg)} · ${esc(r.key)}</span></div>`).join("")}</div><div style="margin-top:12px"><button class="btn small line" id="copy">کپی برای Claude</button></div>` : `<p class="quiet">گزارشی نیست.</p>`;
   const cp = $("#copy");
   if (cp) cp.onclick = () => navigator.clipboard.writeText("Pharmemocology reports\n" + ev.reports.map((r) => `- ${r.key} | ${r.why} | ${r.q} | ${(r.o || []).join(" / ")} | key ${r.o?.[r.k?.[0]]} | p${r.pg}`).join("\n")).then(() => toast("کپی شد"), () => toast("کپی نشد"));
-  const odd = Object.entries(ev.stats || {}).filter(([k, v]) => v[0] >= 12 && db.fact[k]).map(([k, v]) => [k, v[1] / v[0], v[0]]).filter(([, r]) => r > 0.97 || r < 0.3).sort((a, b) => a[1] - b[1]).slice(0, 15);
-  $("#odd").innerHTML = odd.length ? `<div class="list" style="margin-top:10px">${odd.map(([k, r, c]) => `<div style="grid-template-columns:1fr auto"><span>${esc(fa(db.fact[k].a[0]))}: ${esc(db.fact[k].p)}</span><span class="quiet">${pc(100 * r)} درست از ${n(c)}</span></div>`).join("")}</div>` : `<p class="quiet">سؤال‌هایی که تقریباً همه درست یا تقریباً همه غلط می‌زنند این‌جا می‌آیند، وقتی دست‌کم ${n(12)} جواب داشته باشند.</p>`;
+  const odd = Object.entries(ev.stats || {}).filter(([k, v]) => v[0] >= 12 && (db.fact[k] || db.madeBy[k])).map(([k, v]) => [k, v[1] / v[0], v[0]]).filter(([, r]) => r > 0.97 || r < 0.3).sort((a, b) => a[1] - b[1]).slice(0, 15);
+  $("#odd").innerHTML = odd.length ? `<div class="list" style="margin-top:10px">${odd.map(([k, r, c]) => `<div style="grid-template-columns:1fr auto"><span>${db.madeBy[k] ? esc(db.madeBy[k].q) : `${esc(fa(db.fact[k].a[0]))}: ${esc(db.fact[k].p)}`}</span><span class="quiet">${pc(100 * r)} درست از ${n(c)}</span></div>`).join("")}</div>` : `<p class="quiet">سؤال‌هایی که تقریباً همه درست یا تقریباً همه غلط می‌زنند این‌جا می‌آیند، وقتی دست‌کم ${n(12)} جواب داشته باشند.</p>`;
 }
 const aiHtml = (q) => `<div class="card" style="background:var(--bg)"><p>${esc(q.q)}</p><p style="margin-top:6px">${q.o.map((o, i) => `<span ${q.k.includes(i) ? 'style="color:var(--good);font-weight:700"' : ""}>${LET[i]}) ${esc(o.t)}</span>`).join("  ")}</p><div class="row between" style="margin-top:8px"><span class="quiet">${q.good ? "قبول" : `رد شد: ${esc((q.fails || []).map((i) => E.RULES[i]).join("؛ "))}`} · نمره‌ی ${n(q.score)} از ${n(10)} · ${page(q.pg)}</span>${q.good ? `<button class="link" data-drop="${esc(q.id)}">حذف</button>` : ""}</div></div>`;
 function bindAi() { main.querySelectorAll("[data-drop]").forEach((b) => (b.onclick = async () => { await St.dropBank(b.dataset.drop); b.closest(".card").remove(); toast("حذف شد"); })); }

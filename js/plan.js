@@ -1,7 +1,7 @@
 // The day: what is due, a few new drugs, and exam questions where this learner is weak.
 import { db } from "./data.js";
 import { W } from "./weights.js";
-import { choose, write, pastDraw, draw, askable, formsOf, shuffle } from "./engine.js";
+import { choose, write, written, pastDraw, draw, askable, formsOf, shuffle } from "./engine.js";
 import { needOf, rivalsOf } from "./learner.js";
 
 export const SIZES = { light: { n: 15, drugs: 2 }, normal: { n: 25, drugs: 3 }, full: { n: 40, drugs: 5 } };
@@ -18,6 +18,12 @@ export function nextDrugs(n, seen, asked = null) {
   for (const d of pool) if (out.length < n && !out.includes(d.en)) out.push(d.en);
   return out.slice(0, n);
 }
+
+/** A point as a note: with its hand-written question when there is one that was not asked yet. */
+const note = (f, p, hidden, more = {}) => {
+  const m = (db.madeOf[f.id] || []).find((x) => !p.madeSeen?.has(x.id) && !hidden.has(x.id) && (!more.d || x.form === "back" || x.d === more.d));
+  return m ? { t: "m", m: m.id, f: f.id, ...more } : { t: "q", f: f.id, ...more };
+};
 
 /** Today's list: { review: [...], fresh: [...], exam: [...] } of small notes that can be saved. */
 export function makeDay(p, { size = "normal", seen = {}, hidden = new Set(), names }) {
@@ -37,7 +43,9 @@ export function makeDay(p, { size = "normal", seen = {}, hidden = new Set(), nam
   const nPast = Math.max(1, Math.round(nExam / 4));
   const seenPast = new Set(p.seenPast || []);
   const past = pastDraw(nPast, { skip: seenPast }).map((q) => ({ t: "x", x: q.id }));
-  const made = choose(nExam - nPast, { skip: new Set([...used, ...hidden]), boost: needOf(p), most: 2 }).map((f) => ({ t: "q", f: f.id, e: 1 }));
+  // Points with a hand-written question that is still new come first.
+  const need = needOf(p), fresher = (f) => need(f) * ((db.madeOf[f.id] || []).some((m) => !p.madeSeen?.has(m.id)) ? 6 : 1);
+  const made = choose(nExam - nPast, { skip: new Set([...used, ...hidden]), boost: fresher, most: 2 }).map((f) => note(f, p, hidden, { e: 1 }));
   return { review: due.slice(0, nDue).map((f) => ({ t: "q", f })), fresh, exam: shuffle([...past, ...made]) };
 }
 
@@ -57,12 +65,13 @@ export function makeRound(p, focus, n = 10, { hidden = new Set() } = {}) {
   else if (focus.kind === "hard") from = free.filter((f) => p.trouble.some((x) => x.id === f.id));
   else if (focus.kind === "drug") from = db.cards[focus.key].filter((f) => !f.n && !hidden.has(f.id));
   else if (focus.kind === "group") from = free.filter((f) => f.gi === +focus.key);
-  return choose(n, { from, boost: need, most: 3 }).map((f) => ({ t: "q", f: f.id }));
+  return choose(n, { from, boost: need, most: 3 }).map((f) => note(f, p, hidden, focus.kind === "drug" && f.a.includes(focus.key) ? { d: focus.key } : {}));
 }
 
 /** Turn a saved note into a question. What went wrong comes back in another form. */
 export function ask(x, p, names) {
   if (x.t === "x") return pastDraw(1, { filter: (e) => e.id === x.x })[0];
+  if (x.t === "m" && db.madeBy[x.m]) return written(db.madeBy[x.m], { names });
   const f = db.fact[x.f];
   const form = x.form || (x.again ? formsOf(f).find((k) => k !== x.was && k !== "neg") : undefined);
   const rivals = x.v ? [x.v] : rivalsOf(p, f.a);

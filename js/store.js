@@ -120,7 +120,7 @@ async function push() {
 /** How often each point was right, without names: from it the panel sees questions that are too easy or faulty. */
 async function tally() {
   const n = {};
-  for (const e of S.events) { const k = e.x || e.f; if (!k) continue; const x = (n[k] ||= [0, 0]); x[0]++; x[1] += e.ok ? 1 : 0; }
+  for (const e of S.events) { const k = e.b || e.x || e.f; if (!k) continue; const x = (n[k] ||= [0, 0]); x[0]++; x[1] += e.ok ? 1 : 0; }
   await cloud.db.doc(`stats/${cloud.uid}`).set({ n });
 }
 

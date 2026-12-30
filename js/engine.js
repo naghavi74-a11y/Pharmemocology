@@ -218,6 +218,29 @@ export function exam(n, { skip = new Set(), names, rnd = Math.random, seed = "" 
   return shuffle(out, rnd);
 }
 
+/** One of the hand-written questions, with its options in a new order. */
+export function written(m, { names, rnd = Math.random } = {}) {
+  const f = db.fact[m.f], at = shuffle([0, 1, 2, 3], rnd), t = (o) => (o.d && names ? (names === "en" ? o.d : fa(o.d)) : o.t);
+  return { id: m.id, m: m.id, f: m.f, kd: f.k, form: m.form, q: m.q, o: at.map((i) => ({ ...m.o[i], t: t(m.o[i]) })), k: m.k.map((i) => at.indexOf(i)), d: m.d, t: m.t || f.t, pg: f.pg, ch: f.ch, g: f.gi, score: 10, good: true };
+}
+/** An exam of hand-written questions: first those not answered yet, with the shares of the real exams. */
+export function madeExam(n, { skip = new Set(), done = new Map(), names, rnd = Math.random } = {}) {
+  const all = db.made.filter((m) => !skip.has(m.id) && !skip.has(m.f));
+  let list = all.filter((m) => !done.has(m.id));
+  if (list.length < n) list = [...list, ...all.filter((m) => done.has(m.id)).sort((a, b) => done.get(a.id) - done.get(b.id)).slice(0, 2 * n)];
+  if (list.length < n) return null;
+  const used = { t: {}, k: {}, g: {} }, out = [], F = (m) => db.fact[m.f];
+  const less = (map, key, share) => share * Math.pow(0.2, Math.max(0, (map[key] || 0) - share * n + 0.5));
+  const patients = Math.max(1, Math.round(n * W.forms.patient)), negs = Math.max(1, Math.round(n * W.forms.neg));
+  while (out.length < n) {
+    const fresh = (m) => (done.has(m.id) ? 0.05 : 1), left = list.filter((m) => !out.includes(m));
+    const cases = out.filter((m) => m.c).length, no = out.filter((m) => m.form === "neg").length;
+    out.push(draw(left, (m) => fresh(m) * less(used.t, F(m).tp, W.topics[F(m).tp]) * less(used.k, F(m).k, W.kinds[F(m).k]) * Math.pow(n > 10 ? 0.25 : 0.02, used.g[F(m).gi] || 0) * (m.c ? (cases < patients ? 1 : 0.1) : 1) * (m.form === "neg" ? (no < negs ? 1 : 0.02) : 1), rnd));
+    const f = F(out.at(-1)); used.t[f.tp] = (used.t[f.tp] || 0) + 1; used.k[f.k] = (used.k[f.k] || 0) + 1; used.g[f.gi] = (used.g[f.gi] || 0) + 1;
+  }
+  return shuffle(out, rnd).map((m) => written(m, { names, rnd }));
+}
+
 /** A real question in the same shape as the written ones. */
 export function real(e) {
   return { id: e.id, x: e.id, f: e.f, kd: e.kd, form: "exam", q: e.q, o: e.o.map((t, i) => ({ t, d: e.d?.[i] || "" })), k: e.k, d: e.d?.[e.k[0]] || "", t: e.t, pg: e.pg, ch: e.ch, g: e.g, y: e.y, n: e.n };

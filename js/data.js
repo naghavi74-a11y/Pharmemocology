@@ -13,8 +13,8 @@ const read = async (name, base) => {
 
 /** ready: all files in one object, as the public version has them. */
 export async function load(base = "", ready = null) {
-  const names = ["facts", "drugs", "groups", "exam", "chapters", "topics", "families", "extra"];
-  const got = ready ? names.map((n) => ready[n]) : await Promise.all(names.map((n) => read(n, base)));
+  const names = ["facts", "drugs", "groups", "exam", "chapters", "topics", "families", "extra", "made"];
+  const got = ready ? names.map((n) => ready[n] || []) : await Promise.all(names.map((n) => read(n, base)));
   names.forEach((n, i) => (db[n] = got[i]));
   index();
   db.ready = true;
@@ -36,6 +36,10 @@ export function index() {
     const list = db.facts.filter((f) => (f.g ? f.o === g && !f.w.includes(d.en) && !f.x?.includes(d.en) : f.o === d.en));
     if (list.length && d.lv <= 2) db.cards[d.en] = list;
   }
+  // The questions written by hand for the points of the bank.
+  db.madeBy = Object.fromEntries(db.made.map((m) => [m.id, m]));
+  db.madeOf = {};
+  for (const m of db.made) (db.madeOf[m.f] ||= []).push(m);
   for (const e of db.exam) e.d_ = e.d1 ?? e.p2d;
 }
 
