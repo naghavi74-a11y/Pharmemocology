@@ -127,6 +127,15 @@ function focusOf(p) {
   return out.sort((a, b) => b.score - a.score);
 }
 
+/** What is strong now: kinds and chapters with enough answers, the ones the exam asks most first. */
+export function strongOf(p) {
+  const good = (c) => c.known && c.rate >= 80 && c.trend !== "down";
+  return [
+    ...KINDS.filter((k) => good(p.kinds[k])).map((k) => ({ title: `سؤال‌های «${KIND[k]}»`, w: W.kinds[k], ...p.kinds[k] })),
+    ...Object.values(p.chapters).filter(good).map((c) => ({ title: `فصل ${db.chapter[c.id].fa}`, w: W.topics[db.chapter[c.id].t] / 2, ...c })),
+  ].sort((a, b) => b.w * b.rate - a.w * a.rate).slice(0, 4).map(({ title, rate, n, trend }) => ({ title, rate, n, trend }));
+}
+
 /** How much more this learner needs a point: weak kinds, weak chapters, trouble, mixed-up drugs. */
 export function needOf(p) {
   const kind = Object.fromEntries(KINDS.map((k) => [k, p.kinds[k].known ? 1 + Math.max(0, WANTED[k] - p.kinds[k].rate) / 40 : 1]));

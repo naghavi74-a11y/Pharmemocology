@@ -90,11 +90,10 @@ function dayList() {
 function today() {
   const p = profile(), day = dayList(), rows = [["مرور", 0], ["داروی تازه", 1], ["کنکوری", 2]], left = day.q.length - day.at, done = left <= 0;
   const mark = (x, i) => pill(x.done === undefined ? 0 : x.t === "card" ? 3 : x.done ? 3 : 1, `${x.t === "card" ? "round" : ""} ${i === day.at ? "now" : ""}`);
-  const note = S.note && Date.now() - S.note.at < 7 * L.DAY ? S.note : null;
   main.innerHTML = `<section class="hero"><div class="row between"><h1>${done ? "بسته‌ی امروز تمام شد" : "بسته‌ی امروز"}</h1><p class="quiet">${p.streak > 1 ? `${n(p.streak)} روز پشت سر هم` : "روز اول"}</p></div>
   <div class="pks">${rows.map(([t, r]) => { const list = day.q.map((x, i) => [x, i]).filter(([x]) => (x.r || 0) === r); return list.length ? `<div class="r"><b>${t}</b><div class="pack">${list.map(([x, i]) => mark(x, i)).join("")}</div></div>` : ""; }).join("")}</div>
   <div class="row"><button class="btn" id="start">${done ? "ده سؤال دیگر" : day.at ? `ادامه (${n(left)} مانده)` : `شروع (${n(day.q.length)} قرص)`}</button><p class="quiet">${done ? `فردا ${n(dueOn(p, 1))} نکته برای مرور داری.` : day.at ? "" : `${n(day.q.filter((x) => x.t === "card").length)} داروی تازه، ${n(day.q.filter((x) => x.t !== "card").length)} سؤال`}</p></div></section>
-  ${note ? `<section class="card"><h2>پشت اشتباه‌هایت چیست؟</h2><p style="margin-top:6px">${esc(note.text)}</p>${note.watch?.length ? `<ul>${note.watch.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</section>` : ""}
+  ${noteCard()}
   ${p.n ? `<section><h2>الان روی چه چیزی کار کنی</h2>${needs(p)}</section>` : `<section><h2>برنامه چطور کار می‌کند</h2><div class="grid" style="margin-top:12px">${[["کارت دارو", `هر روز چند داروی تازه، از مهم‌ترین‌ها برای آزمون. هر کارت همه‌ی چیزهایی را دارد که آزمون از یک دارو می‌پرسد، با شماره‌ی صفحه‌ی کتاب.`], ["سؤال به سبک آزمون", `${n(db.exam.length)} سؤال واقعی و سؤال‌هایی که از نکته‌های کتاب با همان قالب ساخته می‌شوند.`], ["شناخت تو", "از هر جواب یاد می‌گیرد کدام داروها را جای هم می‌گیری و کدام نوع سؤال برایت سخت است، و سؤال‌های روز بعد را به همان سمت می‌برد."]].map(([t, s]) => `<div class="card"><h3>${t}</h3><p class="quiet">${s}</p></div>`).join("")}</div></section>`}
   <section class="grid"${p.n ? "" : " hidden"}>${stat(pc(100 * p.ready), "از وزن آزمون را امروز بلدی", "هر نکته به اندازه‌ی اهمیتش در آزمون و احتمال یادآوری امروز تو حساب شده.")}${stat(`${n(Object.keys(S.seen).length)} از ${n(Object.keys(db.cards).length)}`, "دارو را خوانده‌ای", "اول داروهای سطح ۱، یعنی آن‌هایی که خودشان موضوع سؤال آزمون بوده‌اند.")}${stat(n(p.due.length), "نکته الان وقت مرورشان است", p.moreReviews ? `بعد از ${n(p.moreReviews)} مرور دیگر، فاصله‌ها با سرعت فراموشی خودت تنظیم می‌شوند.` : `سرعت فراموشی تو: فاصله‌ها ${pc(100 * p.pace)} حالت معمول.`)}</section>`;
   $("#start").onclick = () => (done ? start("extra", P.makeRound(p, { kind: "any" }, 10, { hidden: hidden() }), "ده سؤال دیگر") : startDay());
@@ -129,7 +128,7 @@ function next() {
   if (!x) return finish();
   if (x.done !== undefined && run.day) { run.at++; return next(); }
   if (x.t === "card") return showCard(x);
-  const q = x.q0 || (x.q0 = x.ai ? mixed(x.ai) : P.ask(x, profile(), S.settings.names === "exam" ? undefined : S.settings.names));
+  const q = x.q0 || (x.q0 = P.ask(x, profile(), S.settings.names === "exam" ? undefined : S.settings.names));
   if (!q || (q.f && S.hidden[q.f]) || (q.m && S.hidden[q.m])) { x.done = 1; r.at++; return next(); }
   showQuestion(x, q);
 }
@@ -137,8 +136,6 @@ const topBar = () => `<div class="top"><button class="link" id="quit">خروج</
 function bindTop() { $("#quit").onclick = leave; main.focus({ preventScroll: true }); scrollTo(0, 0); }
 function step(x) { run.at++; if (run.day) { S.day = run.day; run.day.at = run.at; run.day.q = run.list.map(({ q0, ...y }) => y); St.save("day"); } prof = null; next(); }
 
-/** A question from the bank with its options in a new order. */
-function mixed(q) { const at = E.shuffle(q.o.map((_, i) => i)); return { ...q, o: at.map((i) => q.o[i]), k: q.k.map((i) => at.indexOf(i)) }; }
 function showCard(x) {
   main.innerHTML = `<div class="quiz">${topBar()}${cardHtml(x.d, { h: "h1" })}<div class="foot fix"><button class="btn" id="ok">خواندم</button></div></div>`;
   bindTop();
@@ -234,19 +231,17 @@ const pickS = { ch: "", g: "", k: "", form: "", n: 10 };
 function similar() {
   const free = E.askable().filter((f) => !S.hidden[f.id]), fit = () => free.filter((f) => (!pickS.ch || f.ch === +pickS.ch) && (!pickS.g || f.gi === +pickS.g) && (!pickS.k || f.k === pickS.k) && (!pickS.form || E.formsOf(f).includes(pickS.form)));
   const chs = db.chapters.filter((c) => free.some((f) => f.ch === c.n)), gs = db.groups.map((g, i) => [g, i]).filter(([g, i]) => free.some((f) => f.gi === i) && (!pickS.ch || g.ch === +pickS.ch));
-  const list = fit(), ai = S.bank.filter((q) => list.some((f) => f.id === q.f));
+  const list = fit();
   const sel = (id, label, opts) => `<label class="f">${label}<select id="${id}"><option value="">همه</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(pickS[id]) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
   main.innerHTML = `<div><h1>سؤال‌های مشابه</h1><p class="quiet">نکته از کتاب می‌آید و قالب از آزمون: گزینه‌های غلط هم‌خانواده‌اند و هر سؤال فقط یک نکته را می‌سنجد.</p></div>
   ${madeCard()}
   <section class="card"><h2>با انتخاب خودت</h2><div class="grid" style="margin-top:12px">${sel("ch", "فصل", chs.map((c) => [c.n, `${n(c.n)}. ${c.fa}`]))}${sel("g", "دسته‌ی دارویی", gs.map(([g, i]) => [i, g.fa]))}${sel("k", "نوع سؤال", KINDS.map((k) => [k, KIND[k]]))}${sel("form", "قالب", [["drug", "از ویژگی به دارو"], ["patient", "بیمارمحور"], ["back", "از دارو به ویژگی"], ["neg", "منفی (بجز)"]])}</div>
-  <div class="row between" style="margin-top:18px"><p>${n(list.length)} نکته با این انتخاب${ai.length ? ` و ${n(ai.length)} سؤال نوشته‌ی AI` : ""}</p><button class="btn" id="go" ${list.length ? "" : "disabled"}>${n(Math.min(10, list.length))} سؤال</button></div></section>
+  <div class="row between" style="margin-top:18px"><p>${n(list.length)} نکته با این انتخاب</p><button class="btn" id="go" ${list.length ? "" : "disabled"}>${n(Math.min(10, list.length))} سؤال</button></div></section>
   <section><h2>سهم هر نوع سؤال</h2><p class="quiet">سؤال‌ها با همین سهم ساخته می‌شوند. سهم‌ها از روی ${n(W.n)} سؤال واقعی حساب شده‌اند و پنج سال اخیر دو برابر حساب می‌شوند.</p><div style="margin-top:10px">${KINDS.map((k) => bar(KIND[k], W.kinds[k], pc(100 * W.kinds[k]), 0.35)).join("")}</div></section>`;
   bindMade();
   for (const id of ["ch", "g", "k", "form"]) $("#" + id).onchange = (e) => { pickS[id] = e.target.value; if (id === "ch") pickS.g = ""; similar(); $("#" + id).focus(); };
   $("#go").onclick = () => {
     const p = profile(), qs = E.choose(10, { from: fit(), boost: L.needOf(p), most: 3 }).map((f) => { const m = (db.madeOf[f.id] || []).find((x) => !p.madeSeen.has(x.id) && !S.hidden[x.id] && (!pickS.form || x.form === pickS.form)); return m ? { t: "m", m: m.id, f: f.id } : { t: "q", f: f.id, form: pickS.form || undefined }; });
-    // Questions written by the AI for the same points take part too.
-    for (const q of E.shuffle(ai).slice(0, 3)) if (qs.length) qs[qs.findIndex((x) => x.f === q.f) >= 0 ? qs.findIndex((x) => x.f === q.f) : qs.length - 1] = { t: "q", f: q.f, ai: q };
     start("similar", qs, "سؤال‌های مشابه");
   };
 }
@@ -390,6 +385,7 @@ function progress() {
   const days = Array.from({ length: 14 }, (_, d) => Object.entries(p.cards).filter(([id, c]) => db.fact[id] && !db.fact[id].n && (d ? c.due === p.today + d : c.due <= p.today)).length), top = Math.max(1, ...days);
   const covered = db.exam.filter((e) => e.f).length, inList = db.exam.filter((e) => db.chapter[e.ch]).length;
   main.innerHTML = `<div class="row between"><h1>پیشرفت</h1><div class="row"><a class="btn small line" href="#options">تنظیم و پشتیبان</a>${isOwner() ? '<a class="btn small line" href="#panel">پنل</a>' : ""}</div></div>
+  ${noteCard()}
   <section class="grid">${stat(pc(100 * p.ready), "از وزن آزمون را امروز بلدی", `${n(p.seen)} نکته از ${n(p.total)} نکته پرسیده شده.`)}${stat(p.rate == null ? "–" : pc(p.rate), "جواب درست در ۶۰ روز اخیر", `${n(p.lately)} جواب${p.guess.share ? `، ${pc(100 * p.guess.share)} شانسی` : ""}`)}${stat(p.moreReviews ? "–" : pc(100 * p.pace), "سرعت فراموشی تو", p.moreReviews ? `${n(p.moreReviews)} مرور دیگر لازم است تا فاصله‌ها شخصی شوند.` : p.pace < 0.95 ? "زودتر از حد معمول فراموش می‌کنی؛ مرورها نزدیک‌تر شده‌اند." : p.pace > 1.05 ? "دیرتر از حد معمول فراموش می‌کنی؛ مرورها دورتر شده‌اند." : "مثل حد معمول.")}</section>
   <section><h2>نقشه‌ی مبحث و نوع سؤال</h2><p class="quiet">هر خانه می‌گوید امروز چند درصد نکته‌های آن را یادت هست. مبحث‌ها به ترتیب سهمشان در آزمون‌اند.</p><div class="card" style="margin-top:12px;padding:16px"><div class="heat"><span></span>${KINDS.map((k) => `<span class="h">${KIND[k]}</span>`).join("")}${db.topics.slice().sort((a, b) => W.topics[b.id] - W.topics[a.id]).map((t) => `<span>${esc(t.fa)}</span>${KINDS.map((k) => { const v = cell(t.id, k); return v == null ? '<span class="c" style="background:none">·</span>' : `<span class="c" style="background:color-mix(in oklab,var(--pill) ${Math.round(v * 100)}%,var(--foil2));color:${v > 0.72 ? "light-dark(#fff,#1a1026)" : "inherit"}">${n(100 * v)}</span>`; }).join("")}`).join("")}</div></div></section>
   <section class="grid"><div><h2>نوع سؤال</h2>${KINDS.map((k) => { const c = p.kinds[k]; return bar(KIND[k], c.known ? c.rate / 100 : 0, c.known ? `${pc(c.rate)}${c.trend === "up" ? " ↑" : c.trend === "down" ? " ↓" : ""}` : `${n(c.n)} جواب`); }).join("")}</div><div><h2>مرورهای دو هفته‌ی بعد</h2><div style="display:flex;align-items:end;gap:5px;height:150px;margin-top:12px" role="img" aria-label="تعداد مرور هر روز">${days.map((v, d) => `<div style="flex:1;display:grid;justify-items:center;align-content:end;height:100%;gap:3px"><span class="quiet" style="font-size:12.5px">${v ? n(v) : ""}</span><span style="width:100%;max-width:24px;height:${(105 * v) / top}px;background:var(--${d ? "pill" : "hot"});border-radius:7px 7px 2px 2px"></span><span class="quiet" style="font-size:12.5px;line-height:1.3">${d ? n(d) : "امروز"}</span></div>`).join("")}</div></div></section>
@@ -397,11 +393,18 @@ function progress() {
   <section class="card"><h2>بانک برنامه و آزمون‌های واقعی</h2><p>${n(inList)} سؤال از ${n(db.exam.length)} سؤال آزمون در فصل‌های فعلی است و نکته‌ی ${n(covered)} تای آن‌ها در کارت‌ها هست. این عدد پیش‌بینی آزمون بعدی نیست، چون کارت‌ها با دیدن همین سؤال‌ها انتخاب شده‌اند. عدد واقعی بعد از آزمون بعدی و واردکردن سؤال‌های آن معلوم می‌شود.</p></section>`;
   bindNeeds(p);
 }
-/** Once a day at most, after enough new answers. */
+/** The AI's note: the first one after 25 answers, then once a day. */
 async function coach() {
-  const p = profile();
-  if (S.events.length < 40 || (S.note && (Date.now() - S.note.at < 0.8 * L.DAY || S.events.length - (S.note.n || 0) < 30)) || !(await A.find())) return;
-  try { S.note = await A.noteOn(p, S.events); St.save("state"); } catch { /* tomorrow again */ }
+  if (!A.isTime(S.note, S.events) || !(await A.find())) return;
+  try { S.note = await A.noteOn(profile(), S.events, S.note); St.save("state"); } catch { return; /* after the next round again */ }
+  if (!run && location.hash === "#today") today();
+}
+function noteCard() {
+  const x = S.note;
+  if (!x || Date.now() - x.at > 7 * L.DAY) return "";
+  const weak = x.weak || x.watch || [], when = L.dayOf(x.at) === L.dayOf(Date.now()) ? "یادداشت امروز" : `یادداشت ${new Date(x.at).toLocaleDateString("fa-IR", { day: "numeric", month: "long" })}`;
+  const box = (t, l) => (l?.length ? `<div><h3>${t}</h3><ul>${l.map((y) => `<li>${esc(y)}</li>`).join("")}</ul></div>` : "");
+  return `<section class="card note"><h2>${when}</h2><p>${esc(x.text)}</p>${x.good?.length || weak.length ? `<div class="grid">${box("نقطه‌ی قوت", x.good)}${box("نقطه‌ی ضعف", weak)}</div>` : ""}${x.today ? `<p><b>قدم بعدی:</b> ${esc(x.today)}</p>` : ""}</section>`;
 }
 
 // ------------------------------------------------------------------ options and backup
@@ -432,27 +435,12 @@ async function panel() {
   const all = E.askable();
   main.innerHTML = `<h1>پنل</h1>${Sv.active ? `
   <section><h2>کاربران</h2><div id="users" style="margin-top:10px"><p class="quiet">در حال خواندن…</p></div></section>
-  <section class="card"><h2>کلید AI</h2><p class="quiet">کلید فقط روی سرور ذخیره می‌شود و دیگر نشان داده نمی‌شود. موتور ساخت سؤال و یادداشت روزانه‌ی کاربران با آن کار می‌کنند.</p><form id="aikey" class="grid" style="margin-top:12px"><label class="f">نشانی سرویس<input name="url" dir="ltr" autocomplete="off"></label><label class="f">مدل<input name="model" dir="ltr" autocomplete="off"></label><label class="f">کلید<input name="key" type="password" dir="ltr" autocomplete="off"></label><div style="align-self:end" class="row"><button class="btn">ذخیره و امتحان</button><span class="quiet" id="keysay" role="status"></span></div></form></section>` : ""}
-  <section class="card" id="eng"><h2>موتور ساخت سؤال</h2><p class="quiet">نکته را با وزن آزمون از بانک کتاب برمی‌دارد، AI آن را به سبک سه سؤال واقعی می‌نویسد، بعد یک بار دیگر بدون دیدن کلید و فقط با نکته‌های کتاب حل می‌شود. نمره‌ی کمتر از ${n(E.PASS)} یا جواب دوم متفاوت، سؤال را رد می‌کند.</p><div class="row" style="margin-top:12px"><button class="btn" id="make" disabled>در حال پیدا کردن AI…</button><span id="log" class="quiet" role="status"></span></div><div id="made" class="quiz" style="max-width:none;margin-top:16px"></div></section>
-  <section><h2>بانک</h2><div class="grid" style="margin-top:10px">${stat(n(db.facts.length), "نکته از کتاب", `${n(all.length)} تای آن‌ها سؤال می‌شوند و بقیه فقط روی کارت می‌آیند.`)}${stat(n(all.reduce((a, f) => a + E.formsOf(f).length, 0)), "سؤال در چهار قالب", "هر بار با گزینه‌ها و ترتیب تازه.")}${stat(n(db.made.length), "سؤال استاندارد", "یک‌به‌یک نوشته و با کتاب کنترل شده؛ در آزمون، بسته‌ی روزانه و سؤال‌های مشابه.")}${stat(n(S.bank.length), "سؤال نوشته‌ی AI", "بعد از قبولی در کنترل، وارد «سؤال‌های مشابه» می‌شوند.")}</div></section>
+  <section class="card"><h2>کلید AI</h2><p class="quiet">کلید فقط روی سرور ذخیره می‌شود و دیگر نشان داده نمی‌شود. AI فقط یادداشت روزانه‌ی هر کاربر را با آن می‌نویسد و سؤال نمی‌سازد.</p><form id="aikey" class="grid" style="margin-top:12px"><label class="f">نشانی سرویس<input name="url" dir="ltr" autocomplete="off"></label><label class="f">مدل<input name="model" dir="ltr" autocomplete="off"></label><label class="f">کلید<input name="key" type="password" dir="ltr" autocomplete="off"></label><div style="align-self:end" class="row"><button class="btn">ذخیره و امتحان</button><span class="quiet" id="keysay" role="status"></span></div></form></section>` : ""}
+  <section><h2>بانک</h2><div class="grid" style="margin-top:10px">${stat(n(db.facts.length), "نکته از کتاب", `${n(all.length)} تای آن‌ها سؤال می‌شوند و بقیه فقط روی کارت می‌آیند.`)}${stat(n(all.reduce((a, f) => a + E.formsOf(f).length, 0)), "سؤال در چهار قالب", "هر بار با گزینه‌ها و ترتیب تازه.")}${stat(n(db.made.length), "سؤال استاندارد", "یک‌به‌یک نوشته و با کتاب کنترل شده؛ در آزمون، بسته‌ی روزانه و سؤال‌های مشابه.")}</div></section>
   <section><h2>گزارش‌های اشکال</h2><div id="rep"><p class="quiet">در حال خواندن…</p></div></section>
   <section><h2>سؤال‌هایی که باید نگاهشان کرد</h2><div id="odd"></div></section>
   <section><h2>وزن‌هایی که برنامه با آن‌ها کار می‌کند</h2><p class="quiet">همه از روی ${n(W.n)} سؤال واقعی حساب می‌شوند؛ پنج سال اخیر دو برابر.</p><div class="grid" style="margin-top:10px"><div class="card"><h3>مبحث</h3>${db.topics.slice().sort((a, b) => W.topics[b.id] - W.topics[a.id]).map((t) => bar(t.fa, W.topics[t.id], pc(100 * W.topics[t.id]), 0.3)).join("")}</div><div class="card"><h3>نوع سؤال</h3>${KINDS.map((k) => bar(KIND[k], W.kinds[k], pc(100 * W.kinds[k]), 0.35)).join("")}</div><div class="card"><h3>قالب و جای نکته در کتاب</h3>${bar("از ویژگی به دارو", W.forms.drug, pc(100 * W.forms.drug))}${bar("بیمارمحور، پنج سال اخیر", W.forms.patient, pc(100 * W.forms.patient))}${bar("منفی (بجز)", W.forms.neg, pc(100 * W.forms.neg))}${bar("سؤال‌های خود کتاب", W.src.A, pc(100 * W.src.A))}${bar("جدول‌های کتاب", W.src.T, pc(100 * W.src.T))}${bar("فقط متن کتاب", W.src.X, pc(100 * W.src.X))}</div></div></section>
   <section class="card"><details><summary>واردکردن سؤال آزمون جدید</summary><p class="quiet">بعد از هر آزمون شش سؤال را وارد کن. وزن‌ها همان لحظه دوباره حساب می‌شوند.</p><form id="new" class="grid" style="margin-top:12px"><label class="f">سال<input name="y" id="ny" inputmode="numeric" required value="${W.last + 1}"></label><label class="f">شماره‌ی سؤال<input name="n" id="nn" inputmode="numeric" required></label><label class="f" style="grid-column:1/-1">متن سؤال<textarea name="q" id="nq" rows="3" required></textarea></label>${LET.map((l, i) => `<label class="f">گزینه‌ی ${l}<input name="o${i}" id="no${i}" required></label>`).join("")}<label class="f">گزینه‌ی درست<select name="k" id="nk">${LET.map((l, i) => `<option value="${i}">${l}</option>`).join("")}</select></label><label class="f">نوع سؤال<select name="kd" id="nkd">${KINDS.map((k) => `<option value="${k}">${KIND[k]}</option>`).join("")}</select></label><label class="f">داروی موضوع سؤال (لاتین)<input name="d" id="nd" list="dls" required><datalist id="dls">${db.drugs.map((d) => `<option value="${esc(d.en)}">`).join("")}</datalist></label><label class="f">بیمارمحور است؟<select name="c" id="nc"><option value="">نه</option><option value="1">بله</option></select></label><div style="align-self:end"><button class="btn">ذخیره‌ی سؤال</button></div></form></details></section>`;
-  const mk = $("#make");
-  A.find().then((ok) => { if (!mk.isConnected) return; mk.disabled = !ok; mk.textContent = ok ? `${n(3)} سؤال تازه بساز` : "AI در این نسخه وصل نیست"; });
-  mk.onclick = async () => {
-    mk.disabled = true;
-    for (const f of A.pickPoints(3, S.bank)) {
-      try {
-        const q = await A.writeOne(f, (s) => ($("#log") ? ($("#log").textContent = `${fa(f.a[0])}، ${KIND[f.k]}: ${s}…`) : 0));
-        if (q?.good) await St.putBank(q);
-        if (q && $("#made")) $("#made").insertAdjacentHTML("afterbegin", aiHtml(q));
-      } catch (e) { if ($("#log")) $("#log").textContent = e?.code === "rate_limited" ? "فعلاً به سقف مصرف رسیده؛ کمی بعد دوباره امتحان کن." : (Sv.active ? why(e) : "AI جواب نداد؛ دوباره امتحان کن."); mk.disabled = false; return; }
-    }
-    if ($("#log")) { $("#log").textContent = "تمام شد."; mk.disabled = false; bindAi(); }
-  };
-  if (S.bank.length) { $("#made").innerHTML = S.bank.slice().sort((a, b) => b.at - a.at).slice(0, 6).map(aiHtml).join(""); bindAi(); }
   $("#new").onsubmit = async (e) => {
     e.preventDefault();
     const v = Object.fromEntries(new FormData(e.target)), num = (s) => +String(s).replace(/[۰-۹]/g, (c) => "۰۱۲۳۴۵۶۷۸۹".indexOf(c)), d = db.drug[v.d];
@@ -473,8 +461,6 @@ async function panel() {
   const odd = Object.entries(ev.stats || {}).filter(([k, v]) => v[0] >= 12 && (db.fact[k] || db.madeBy[k])).map(([k, v]) => [k, v[1] / v[0], v[0]]).filter(([, r]) => r > 0.97 || r < 0.3).sort((a, b) => a[1] - b[1]).slice(0, 15);
   $("#odd").innerHTML = odd.length ? `<div class="list" style="margin-top:10px">${odd.map(([k, r, c]) => `<div style="grid-template-columns:1fr auto"><span>${db.madeBy[k] ? esc(db.madeBy[k].q) : `${esc(fa(db.fact[k].a[0]))}: ${esc(db.fact[k].p)}`}</span><span class="quiet">${pc(100 * r)} درست از ${n(c)}</span></div>`).join("")}</div>` : `<p class="quiet">سؤال‌هایی که تقریباً همه درست یا تقریباً همه غلط می‌زنند این‌جا می‌آیند، وقتی دست‌کم ${n(12)} جواب داشته باشند.</p>`;
 }
-const aiHtml = (q) => `<div class="card" style="background:var(--bg)"><p>${esc(q.q)}</p><p style="margin-top:6px">${q.o.map((o, i) => `<span ${q.k.includes(i) ? 'style="color:var(--good);font-weight:700"' : ""}>${LET[i]}) ${esc(o.t)}</span>`).join("  ")}</p><div class="row between" style="margin-top:8px"><span class="quiet">${q.good ? "قبول" : `رد شد: ${esc((q.fails || []).map((i) => E.RULES[i]).join("؛ "))}`} · نمره‌ی ${n(q.score)} از ${n(10)} · ${page(q.pg)}</span>${q.good ? `<button class="link" data-drop="${esc(q.id)}">حذف</button>` : ""}</div></div>`;
-function bindAi() { main.querySelectorAll("[data-drop]").forEach((b) => (b.onclick = async () => { await St.dropBank(b.dataset.drop); b.closest(".card").remove(); toast("حذف شد"); })); }
 function addExtra() { for (const e of S.extra) { const i = db.exam.findIndex((x) => x.id === e.id); if (i >= 0) db.exam[i] = e; else db.exam.push(e); } index(); count(); }
 
 // ------------------------------------------------------------------ keys and start

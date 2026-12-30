@@ -1,9 +1,9 @@
-// The AI half of the engine. The AI is never the source of a fact: it gets one point of
-// the book that is in the bank already and writes it in the style of the exam. A second
-// request solves the question without the key, with only the book's points at hand.
+// The AI has one job: it looks at everything one learner has done and writes a short note a
+// day with the overall picture, what is strong, what is weak and what to do next. It writes
+// no questions (Ali's wish of December 30, 2026) and is never the source of a fact.
 import { db, fa } from "./data.js";
-import { W, KIND } from "./weights.js";
-import { mark, RULES, PASS, draw, choose, shuffle } from "./engine.js";
+import { KIND } from "./weights.js";
+import { strongOf, dayOf, DAY } from "./learner.js";
 
 let sample;
 export const ai = { ready: null };
@@ -12,88 +12,50 @@ export async function find() {
   try { sample = window.claude?.use ? await window.claude.use("sample") : null; } catch { sample = null; }
   return (ai.ready = !!sample);
 }
-const L = ["الف", "ب", "ج", "د"];
 // Some AI services drop the Persian half-space without a word («کدامیک»), so it travels as "_".
 const HALF = "\u200c";
 const back = (v) => (typeof v === "string" ? v.replace(/\s*_\s*/g, HALF) : Array.isArray(v) ? v.map(back) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, back(x)])) : v);
-const asJson = async (prompt, tier = "default") => back(await sample.json(`${prompt.replaceAll(HALF, "_")}
+const asJson = async (prompt) => back(await sample.json(`${prompt.replaceAll(HALF, "_")}
 
-In all Persian text "_" stands for the half-space (nim-fasele), as in «کدام_یک» or «سابقه_ی». Write every half-space as "_" too, never leave it out.`, { modelTier: tier, cache: false }));
+In all Persian text "_" stands for the half-space (nim-fasele), as in «کدام_یک» or «سابقه_ی». Write every half-space as "_" too, never leave it out.`, { modelTier: "default", cache: false }));
 
-/** Real questions as examples: same kind and form, the last five years first. */
-function examples(f, patient) {
-  const near = (e) => (e.kd === f.k ? 3 : 1) * (!!e.c === patient ? 2 : 1) * (e.y > W.last - 5 ? 2 : 1);
-  const out = [];
-  while (out.length < 3) { const e = draw(db.exam.filter((x) => !out.includes(x) && x.f !== f.id), near); out.push(e); }
-  return out.map((e) => `«${e.q}» ${e.o.map((o, i) => `${L[i]}) ${o}`).join("  ")}`).join("\n");
-}
-const latinish = () => Math.random() < W.latin;
+export const FIRST = 25, AGAIN = 10;
+/** The first note after 25 answers, then one a day when at least 10 answers are new. */
+export const isTime = (note, events, now = Date.now()) => (note ? dayOf(now) !== dayOf(note.at) && events.length - (note.n || 0) >= AGAIN : events.length >= FIRST);
 
-export async function writeOne(f, step = () => {}) {
-  const patient = Math.random() < Math.max(0.3, W.forms.patient);
-  const answer = draw(f.a, (d) => W.drug[d]?.w || 0.1);
-  const latin = latinish();
-  const name = (d) => (latin ? d : fa(d));
-  const facts = `نکته (ص ${f.pg} کتاب): ${fa(answer)} (${answer}) — ${KIND[f.k]}: ${f.p}. ${f.t}`;
-  let wish = "", q = null;
-  for (let round = 1; round <= 2; round++) {
-    step(round === 1 ? "نوشتن سؤال" : "اصلاح سؤال");
-    const r = await asJson(`You write multiple-choice questions for the pharmacology part of the Iranian medical residency exam. Write ONE question in Persian about exactly this point and nothing else. Do not add any medical fact that is not in the point.
+const TREND = { up: "رو به بهتر شدن", down: "رو به ضعیف‌تر شدن" };
+const line = (x) => `${x.title}${x.rate != null ? `: ${x.rate}٪ درست از ${x.n} جواب` : ""}${TREND[x.trend] ? `، ${TREND[x.trend]}` : ""}`;
+const share = (list) => (list.length ? `${Math.round((100 * list.filter((e) => e.ok).length) / list.length)}٪ درست از ${list.length} جواب` : "بدون جواب");
 
-${facts}
-
-The right answer is ${name(answer)}. Choose exactly 3 wrong options from this list only, those that a student would confuse most with it: ${f.w.map(name).join("، ")}.
-
-Style of the real exam (three real questions):
-${examples(f, patient)}
-
-Rules: one point per question; ${patient ? "a short patient case, 20 to 40 words" : "no patient, 10 to 25 words"}; usual exam wording («کدام‌یک از داروهای زیر…»); no calculation, no doses; the stem must not name the answer or give it away; natural, correct Persian; no detail may contradict another one, and every detail leads to this point; write drug names exactly as they are written here.${wish}
-
-Answer with JSON only: {"q": "the question", "options": ["4 drug names in random order"], "answer": "the right drug name"}`);
-    const of = (n) => [answer, ...f.w].find((d) => name(d) === String(n).trim() || d === String(n).trim() || fa(d) === String(n).trim());
-    // The AI likes to put the right answer second.
-    const o = shuffle(r.options || []).map((n) => ({ t: String(n).trim(), d: of(n) }));
-    q = { id: `ai-${f.id.replace(/[^a-z0-9.]/g, "")}-${Date.now().toString(36)}`, src: "ai", f: f.id, kd: f.k, form: patient ? "patient" : "drug", q: String(r.q || "").trim(), o, k: [o.findIndex((x) => x.d === answer)], d: answer, t: f.t, pg: f.pg, ch: f.ch, g: f.gi, at: Date.now() };
-    if (o.some((x) => !x.d) || q.k[0] < 0) { wish = "\nThe last attempt used an option that is not in the list."; q = null; continue; }
-
-    step("حل دوباره بدون کلید");
-    const about = o.map((x) => `${x.t}: ${(db.cards[x.d] || []).filter((y) => y.k === f.k || y.id === f.id).map((y) => y.p).join(" / ") || (f.w.includes(x.d) ? `«${f.p}» درباره‌ی این دارو در کتاب نیامده است` : "")}`).join("\n");
-    const s = await asJson(`Solve this exam question. Use only the points of the book below, not your own knowledge.
-
-Points of the book:
-${shuffle(about.split("\n")).join("\n")}
-
-${q.q}
-${o.map((x, i) => `${i + 1}) ${x.t}`).join("\n")}
-
-Answer with JSON only: {"answer": the number of the right option, "also": [numbers of other options that are right too], "clear": true or false, "problem": "why it is not clear, in a few words"}
-clear is false when the question contradicts itself, can be read in two ways, or its Persian is wrong or unnatural.`);
-    const solved = (Number(s.answer) || 0) - 1;
-    const many = (Array.isArray(s.also) ? s.also : []).filter((x) => Number(x) - 1 !== q.k[0]).length > 0 || s.clear === false;
-    Object.assign(q, mark(q, many ? -1 : solved));
-    if (q.good) return q;
-    wish = `\nThe last attempt was: «${q.q}». It failed these rules: ${q.fails.map((i) => RULES[i]).join("؛ ")}.${s.clear === false && s.problem ? ` A reader said: ${String(s.problem).slice(0, 200)}.` : ""} Write a better one.`;
-  }
-  return q ? { ...q, good: false } : null;
-}
-
-/** Points for new questions: by the weights of the exam, the ones with few AI questions first. */
-export const pickPoints = (n, bank) => {
-  const have = {};
-  for (const q of bank) have[q.f] = (have[q.f] || 0) + 1;
-  return choose(n, { boost: (f) => Math.pow(0.25, have[f.id] || 0) });
-};
-
-/** Once a day at most: what is behind the mistakes, in a few plain sentences. */
-export async function noteOn(p, events) {
-  const wrong = events.filter((e) => !e.ok).slice(-60).map((e) => `${KIND[e.kd] || ""} | درست: ${fa(e.r)} | جواب داده: ${e.z ? "نمی‌دانم" : fa(e.a || "")} | نکته: ${db.fact[e.f]?.p || ""}`);
-  const nums = Object.values(p.kinds).filter((k) => k.known).map((k) => `${KIND[k.id]} ${k.rate}٪ از ${k.n}`).join("، ");
-  const r = await asJson(`You are the study coach inside a Persian pharmacology exam app. Below are one learner's results. Find what is behind the mistakes (for example two mechanisms that are confused, a class whose exceptions are missing), not a list of numbers.
-
-Results by kind of question: ${nums}
+/** What the AI gets to see: numbers and points of the book, no name and no address. */
+export function picture(p, events, last) {
+  const now = Date.now(), since = (a, b) => events.filter((e) => now - e.t >= a * DAY && now - e.t < b * DAY);
+  const weak = p.focus.slice(0, 6).map((f) => (f.kind === "mixed" ? `داروهایی که جای هم گرفته: ${f.pairs.slice(0, 4).map((m) => `${fa(m.a)} و ${fa(m.b)}`).join("، ")}` : f.kind === "hard" ? `نکته‌هایی که چند بار غلط شده: ${f.points.slice(0, 5).map((id) => `${fa(db.fact[id].a[0])} (${db.fact[id].p})`).join("؛ ")}` : f.kind === "guess" ? `${Math.round(100 * f.share)}٪ جواب‌ها شانسی بوده` : line(f)));
+  // In a question with «بجز» the right answer is the drug that does not have the point.
+  const wrong = events.filter((e) => !e.ok).slice(-40).map((e) => `${KIND[e.kd] || ""} | درست: ${e.r ? fa(e.r) : db.groups[e.g]?.fa || "گزینه‌ی دیگر"} | جواب داده: ${e.z ? "نمی‌دانم" : e.a ? fa(e.a) : "یک گزینه‌ی دیگر"} | نکته: ${db.fact[e.f]?.p || db.x[e.x]?.t || ""}${e.fm === "neg" ? ` (سؤال «بجز»: ${fa(e.r)} این ویژگی را ندارد، ${e.a ? `${fa(e.a)} دارد` : "بقیه‌ی گزینه‌ها دارند"})` : ""}`);
+  return `Overall: هفت روز اخیر ${share(since(0, 7))}؛ سه هفته‌ی قبل از آن ${share(since(7, 28))}؛ ${p.streak} روز پشت سر هم؛ ${Math.round(100 * p.ready)}٪ از وزن آزمون را امروز بلد است؛ ${p.due.length} نکته وقت مرورشان است.
+Strong: ${strongOf(p).map(line).join("؛ ") || "nothing is certain yet"}
+Weak, the most important first: ${weak.join("؛ ") || "nothing is certain yet"}
 Last wrong answers:
-${wrong.join("\n")}
+${wrong.join("\n") || "none"}
+${last?.weak?.length ? `Your last note named these weak points: ${last.weak.join("؛ ")}` : ""}`;
+}
 
-Write JSON only: {"text": "3 short sentences in informal, friendly Persian, second person singular: the pattern, why it happens, one concrete thing to do in the app today", "watch": ["up to 3 short Persian reminders, each naming the drugs and the difference, only from the points above"]}`, "default");
-  return { at: Date.now(), n: events.length, text: String(r.text || "").slice(0, 600), watch: (r.watch || []).slice(0, 3).map((x) => String(x).slice(0, 200)) };
+/** A note may only name drugs that the AI was shown: nothing from its own knowledge. */
+const known = (text, seen) => { const low = text.toLowerCase(), has = seen.toLowerCase(); return !db.drugs.some((d) => [d.fa, d.en].some((x) => x && x.length > 3 && low.includes(x.toLowerCase()) && !has.includes(x.toLowerCase()))); };
+
+export async function noteOn(p, events, last) {
+  const seen = picture(p, events, last);
+  const r = await asJson(`You are the study coach inside a Persian app for the pharmacology part of the Iranian medical residency exam. You watch over one learner's whole progress. Below is what the app knows today.
+
+${seen}
+
+Write today's note in informal, friendly Persian, second person singular. Be honest: no praise without a number behind it, and say it plainly when there is too little data. Look for what is behind the mistakes (for example two mechanisms that are confused, a class whose exceptions are missing), do not only repeat numbers. Name only drugs that appear above, and state no medical fact that is not above. If your last note is given, say whether those points got better.
+
+Answer with JSON only: {"text": "2 or 3 short sentences: the overall picture and what is behind the mistakes", "good": ["1 or 2 short strong points; an empty list if nothing is certain"], "weak": ["1 to 3 short weak points, the most important first, each naming the drugs or the kind of question"], "today": "one concrete thing to do in the app today, one sentence"}`);
+  const one = (x, most) => { const t = String(x || "").trim().slice(0, most); return known(t, seen) ? t : ""; };
+  const list = (x, most) => (Array.isArray(x) ? x : []).map((y) => one(y, 200)).filter(Boolean).slice(0, most);
+  const note = { at: Date.now(), n: events.length, text: one(r.text, 600), good: list(r.good, 2), weak: list(r.weak, 3), today: one(r.today, 250) };
+  if (!note.text && !note.weak.length) throw new Error("empty note");
+  return note;
 }

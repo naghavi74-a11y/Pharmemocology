@@ -124,3 +124,4 @@ body.out{display:block;padding:0}body.out #side,body.out #tabs{display:none}
 .door{max-width:430px;margin-inline:auto;display:grid;gap:18px;padding-top:7vh}.door .pk{width:44px;height:25px}
 .door form{display:grid;gap:14px;margin-top:6px}.door .bad:empty{display:none}.bad{color:var(--bad)}
 .list>.user{grid-template-columns:minmax(0,1fr) auto}@media (max-width:600px){.list>.user{grid-template-columns:minmax(0,1fr)}}
+.note{display:grid;gap:10px}.note .grid{gap:14px 24px}.note ul{margin:4px 0 0;padding-inline-start:20px}.note li+li{margin-top:4px}

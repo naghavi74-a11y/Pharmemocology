@@ -1,6 +1,6 @@
 // The question engine: chooses a point of the book by the exam's weights, writes the
 // question in the exam's form, takes wrong options from the same class, and marks it
-// with the ten rules. Works without AI; ai.js uses the same choice and the same rules.
+// with the ten rules. No AI takes part in it.
 import { db, fa } from "./data.js";
 import { W, KINDS } from "./weights.js";
 

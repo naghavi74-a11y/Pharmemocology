@@ -5,7 +5,7 @@
 import { dayOf } from "./learner.js";
 
 let KEY = "pharmemo.1";
-const blank = () => ({ events: [], seen: {}, hidden: {}, settings: { size: "normal", names: "exam", at: 0 }, day: null, exams: [], note: null, reports: [], bank: [], extra: [], since: "" });
+const blank = () => ({ events: [], seen: {}, hidden: {}, settings: { size: "normal", names: "exam", at: 0 }, day: null, exams: [], note: null, reports: [], extra: [], since: "" });
 export const S = blank();
 export const cloud = { on: false, state: "local", owner: false, uid: null, db: null };
 const id = () => Math.random().toString(36).slice(2, 10);
@@ -22,6 +22,7 @@ export function open(who = "") {
     localStorage.setItem(KEY + ".dev", dev);
     const old = JSON.parse(localStorage.getItem(KEY) || "null");
     if (old) Object.assign(S, blank(), old);
+    delete S.bank; // questions of the former AI engine
   } catch { dev = dev || id(); }
 }
 let failed = false;
@@ -127,22 +128,11 @@ async function tally() {
 // ------------------------------------------------------------------ what all users share
 async function shared() {
   try {
-    const [bank, extra] = await Promise.all([cloud.db.collection("bank").limit(1000).get(), cloud.db.collection("newexam").limit(300).get()]);
-    S.bank = bank.docs.map((d) => ({ ...d.data(), id: d.id }));
+    const extra = await cloud.db.collection("newexam").limit(300).get();
     S.extra = extra.docs.map((d) => ({ ...d.data() }));
     saveLocal();
     tell("shared");
   } catch { /* the page works without it */ }
-}
-export async function putBank(q) {
-  S.bank = [...S.bank.filter((x) => x.id !== q.id), q];
-  saveLocal();
-  if (cloud.db && cloud.owner) await cloud.db.doc(`bank/${q.id}`).set(pack(q));
-}
-export async function dropBank(qid) {
-  S.bank = S.bank.filter((x) => x.id !== qid);
-  saveLocal();
-  if (cloud.db && cloud.owner) await cloud.db.doc(`bank/${qid}`).delete();
 }
 export async function putExam(e) {
   S.extra = [...S.extra.filter((x) => x.id !== e.id), e];
