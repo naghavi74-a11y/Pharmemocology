@@ -41,8 +41,9 @@ function nav(at) {
 }
 const isOwner = () => cloud.owner || (Sv.active ? !!Sv.me?.owner : !window.claude?.use);
 const VIEWS = { today, practice, past, similar, exam, drugs, groups, mistakes, progress, options, panel };
+let ready = false; // set when the drugs and questions are there
 function route() {
-  if (run) return;
+  if (run || !ready) return;
   const at = location.hash.slice(1) || "today";
   document.body.classList.remove("run");
   nav(at);
@@ -113,7 +114,7 @@ function startDay() {
   const d = dayList(), t = d.d;
   // What was answered elsewhere today (another device, a practice) is not asked twice.
   const did = new Map(S.events.filter((e) => L.dayOf(e.t) === t).map((e) => [e.x || e.f, e.ok]));
-  d.q.slice(d.at).forEach((x) => { if (x.done === undefined && !x.again) { if (x.t === "card" ? S.seen[x.d] : did.has(x.x || x.f)) x.done = x.t === "card" ? 1 : did.get(x.x || x.f); } });
+  d.q.slice(d.at).forEach((x) => { if (x.done === undefined && !x.again) { if (x.t !== "card" && did.has(x.x || x.f)) x.done = did.get(x.x || x.f); } });
   while (d.q[d.at]?.done !== undefined) d.at++;
   run = { mode: "today", title: "بسته‌ی امروز", list: d.q, at: d.at, day: d, back: "today", got: [] }; next(); }
 function start(mode, list, title, more = {}) {
@@ -128,7 +129,7 @@ function next() {
   if (!x) return finish();
   if (x.done !== undefined && run.day) { run.at++; return next(); }
   if (x.t === "card") return showCard(x);
-  const q = x.q0 || (x.q0 = x.ai ? { ...x.ai } : P.ask(x, profile(), S.settings.names === "exam" ? undefined : S.settings.names));
+  const q = x.q0 || (x.q0 = x.ai ? mixed(x.ai) : P.ask(x, profile(), S.settings.names === "exam" ? undefined : S.settings.names));
   if (!q || (q.f && S.hidden[q.f])) { x.done = 1; r.at++; return next(); }
   showQuestion(x, q);
 }
@@ -136,6 +137,8 @@ const topBar = () => `<div class="top"><button class="link" id="quit">خروج</
 function bindTop() { $("#quit").onclick = leave; main.focus({ preventScroll: true }); scrollTo(0, 0); }
 function step(x) { run.at++; if (run.day) { S.day = run.day; run.day.at = run.at; run.day.q = run.list.map(({ q0, ...y }) => y); St.save("day"); } prof = null; next(); }
 
+/** A question from the bank with its options in a new order. */
+function mixed(q) { const at = E.shuffle(q.o.map((_, i) => i)); return { ...q, o: at.map((i) => q.o[i]), k: q.k.map((i) => at.indexOf(i)) }; }
 function showCard(x) {
   main.innerHTML = `<div class="quiz">${topBar()}${cardHtml(x.d, { h: "h1" })}<div class="foot fix"><button class="btn" id="ok">خواندم</button></div></div>`;
   bindTop();
@@ -334,7 +337,6 @@ function drugPage(s) {
       };
     });
   };
-  if (!S.seen[d.en]) { S.seen[d.en] = L.dayOf(Date.now()); St.save("state"); }
   paint();
 }
 function groups() {
@@ -552,6 +554,7 @@ try {
   St.open(Sv.active ? Sv.me.id : "");
   count();
   if (S.extra.length) addExtra();
+  ready = true;
   route();
   St.connect();
 } catch (e) {

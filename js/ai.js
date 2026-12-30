@@ -13,7 +13,12 @@ export async function find() {
   return (ai.ready = !!sample);
 }
 const L = ["الف", "ب", "ج", "د"];
-const asJson = async (prompt, tier = "default") => sample.json(prompt, { modelTier: tier, cache: false });
+// Some AI services drop the Persian half-space without a word («کدامیک»), so it travels as "_".
+const HALF = "\u200c";
+const back = (v) => (typeof v === "string" ? v.replace(/\s*_\s*/g, HALF) : Array.isArray(v) ? v.map(back) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, back(x)])) : v);
+const asJson = async (prompt, tier = "default") => back(await sample.json(`${prompt.replaceAll(HALF, "_")}
+
+In all Persian text "_" stands for the half-space (nim-fasele), as in «کدام_یک» or «سابقه_ی». Write every half-space as "_" too, never leave it out.`, { modelTier: tier, cache: false }));
 
 /** Real questions as examples: same kind and form, the last five years first. */
 function examples(f, patient) {
@@ -42,11 +47,12 @@ The right answer is ${name(answer)}. Choose exactly 3 wrong options from this li
 Style of the real exam (three real questions):
 ${examples(f, patient)}
 
-Rules: one point per question; ${patient ? "a short patient case, 20 to 40 words" : "no patient, 10 to 25 words"}; usual exam wording («کدام‌یک از داروهای زیر…»); no calculation, no doses; the stem must not name the answer or give it away; write drug names exactly as they are written here.${wish}
+Rules: one point per question; ${patient ? "a short patient case, 20 to 40 words" : "no patient, 10 to 25 words"}; usual exam wording («کدام‌یک از داروهای زیر…»); no calculation, no doses; the stem must not name the answer or give it away; natural, correct Persian; no detail may contradict another one, and every detail leads to this point; write drug names exactly as they are written here.${wish}
 
 Answer with JSON only: {"q": "the question", "options": ["4 drug names in random order"], "answer": "the right drug name"}`);
     const of = (n) => [answer, ...f.w].find((d) => name(d) === String(n).trim() || d === String(n).trim() || fa(d) === String(n).trim());
-    const o = (r.options || []).map((n) => ({ t: String(n).trim(), d: of(n) }));
+    // The AI likes to put the right answer second.
+    const o = shuffle(r.options || []).map((n) => ({ t: String(n).trim(), d: of(n) }));
     q = { id: `ai-${f.id.replace(/[^a-z0-9.]/g, "")}-${Date.now().toString(36)}`, src: "ai", f: f.id, kd: f.k, form: patient ? "patient" : "drug", q: String(r.q || "").trim(), o, k: [o.findIndex((x) => x.d === answer)], d: answer, t: f.t, pg: f.pg, ch: f.ch, g: f.gi, at: Date.now() };
     if (o.some((x) => !x.d) || q.k[0] < 0) { wish = "\nThe last attempt used an option that is not in the list."; q = null; continue; }
 
@@ -60,12 +66,13 @@ ${shuffle(about.split("\n")).join("\n")}
 ${q.q}
 ${o.map((x, i) => `${i + 1}) ${x.t}`).join("\n")}
 
-Answer with JSON only: {"answer": the number of the right option, "others_also_right": [numbers of other options that are right too], "clear": true or false}`);
+Answer with JSON only: {"answer": the number of the right option, "also": [numbers of other options that are right too], "clear": true or false, "problem": "why it is not clear, in a few words"}
+clear is false when the question contradicts itself, can be read in two ways, or its Persian is wrong or unnatural.`);
     const solved = (Number(s.answer) || 0) - 1;
-    const many = (s.others_also_right || []).filter((x) => Number(x) - 1 !== q.k[0]).length > 0 || s.clear === false;
+    const many = (Array.isArray(s.also) ? s.also : []).filter((x) => Number(x) - 1 !== q.k[0]).length > 0 || s.clear === false;
     Object.assign(q, mark(q, many ? -1 : solved));
     if (q.good) return q;
-    wish = `\nThe last attempt was: «${q.q}». It failed these rules: ${q.fails.map((i) => RULES[i]).join("؛ ")}. Write a better one.`;
+    wish = `\nThe last attempt was: «${q.q}». It failed these rules: ${q.fails.map((i) => RULES[i]).join("؛ ")}.${s.clear === false && s.problem ? ` A reader said: ${String(s.problem).slice(0, 200)}.` : ""} Write a better one.`;
   }
   return q ? { ...q, good: false } : null;
 }

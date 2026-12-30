@@ -7,8 +7,9 @@ import { needOf, rivalsOf } from "./learner.js";
 export const SIZES = { light: { n: 15, drugs: 2 }, normal: { n: 25, drugs: 3 }, full: { n: 40, drugs: 5 } };
 
 /** New drugs in the order of their importance: level 1 before level 2, topics by their share of the exam. */
-export function nextDrugs(n, seen, rnd = Math.random) {
-  const left = db.drugs.filter((d) => db.cards[d.en] && !seen[d.en]);
+export function nextDrugs(n, seen, asked = null) {
+  // A drug stays new until its card was read and at least one of its points was asked.
+  const left = db.drugs.filter((d) => db.cards[d.en] && (!seen[d.en] || (asked && !db.cards[d.en].some((f) => asked[f.id]))));
   const first = left.filter((d) => d.lv === 1);
   const pool = (first.length ? first : left).sort((a, b) => W.drug[b.en].w - W.drug[a.en].w);
   const out = [], tops = new Set();
@@ -25,7 +26,7 @@ export function makeDay(p, { size = "normal", seen = {}, hidden = new Set(), nam
   // Many due points take the places of new ones.
   const nDue = Math.min(due.length, Math.round(S.n * (due.length > S.n ? 0.75 : 0.5)));
   const nDrugs = due.length > 2 * S.n ? 0 : due.length > S.n ? 1 : S.drugs;
-  const drugs = nextDrugs(nDrugs, seen);
+  const drugs = nextDrugs(nDrugs, seen, p.cards);
   const fresh = [];
   for (const d of drugs) {
     fresh.push({ t: "card", d });
